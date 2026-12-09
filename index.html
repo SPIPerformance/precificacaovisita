@@ -21,7 +21,6 @@
   /* Paleta da tabela */
   --hdr:#006B3F;        /* cabeçalho padrão */
   --hdr-aval:#7030A0;   /* cabeçalho "Avaliação" */
-  --hdr-mb:#00D38D;     /* cabeçalhos "% Mb" */
   --row-emp:#FF8B22;    /* linha Empreendimento / Total Geral */
   --row-mod:#079D56;    /* linha Módulo */
   --mrv-green:#006B3F;
@@ -127,7 +126,6 @@ table.pivot{width:100%;border-collapse:collapse;font-size:15px;min-width:980px;}
 }
 .pivot thead th.left{text-align:left;}
 .pivot thead th.aval{background:var(--hdr-aval);}
-.pivot thead th.mb{background:var(--hdr-mb);}
 .pivot td{text-align:right;font-variant-numeric:tabular-nums;border-bottom:1px solid #fff;}
 .pivot td.left{text-align:left;}
 
@@ -194,11 +192,8 @@ table.pivot{width:100%;border-collapse:collapse;font-size:15px;min-width:980px;}
             <th>Estoque Livre</th>
             <th class="aval">Avaliação</th>
             <th>Mín. $ Gerencial</th>
-            <th class="mb">Mín. % Mb</th>
             <th>Méd. $ Gerencial</th>
-            <th class="mb">Méd. % Mb</th>
             <th>Máx. $ Gerencial</th>
-            <th class="mb">Máx. % Mb</th>
           </tr>
         </thead>
         <tbody id="pivotBody"></tbody>
@@ -214,8 +209,6 @@ table.pivot{width:100%;border-collapse:collapse;font-size:15px;min-width:980px;}
 const BASE_URL = './';
 const CB = `?t=${Date.now()}`;
 const URL_ETQ  = `${BASE_URL}REL_ETQCMCUNICPE.xlsx${CB}`;
-const URL_DTL  = `${BASE_URL}REL_DTLPCOIMV.xlsb${CB}`;
-const URL_CONS = `${BASE_URL}Consulta.xlsx${CB}`;
 
 const BP_PAGADORIA = 500;
 
@@ -225,24 +218,8 @@ const num  = v => { const n = typeof v === 'number' ? v : parseFloat(String(v ??
 const key  = v => String(v ?? '').trim().toLowerCase();
 const esc  = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function parsePct(v){
-  if (v === '' || v == null) return null;
-  if (typeof v === 'number') return Math.abs(v) > 1 ? v/100 : v;
-  const s = String(v).trim();
-  if (!s) return null;
-  const n = parseFloat(s.replace('%','').replace(/\./g,'').replace(',','.'));
-  if (!isFinite(n)) return null;
-  return s.includes('%') ? n/100 : (Math.abs(n) > 1 ? n/100 : n);
-}
-
-function col(headerRow, name, fallback){
-  const i = headerRow.findIndex(h => norm(h) === norm(name));
-  return i >= 0 ? i : fallback;
-}
-
 /* ---------- formatação ---------- */
 const fmtN   = v => (v == null || !isFinite(v)) ? '-' : v.toLocaleString('pt-BR', {maximumFractionDigits:0});
-const fmtPct = v => (v == null || !isFinite(v)) ? '-' : (v*100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) + '%';
 
 const sortKey = s => String(s).toLowerCase().replace(/[-\/\s]/g, '');
 const cmp  = (a,b) => sortKey(a).localeCompare(sortKey(b), 'pt-BR', {numeric:true});
@@ -252,42 +229,8 @@ const fmtModulo = s => { const t = String(s||'').trim().toLowerCase(); return t 
 /* =====================================================================
    PROCESSAMENTO
    ===================================================================== */
-function processData(etqRows, dtlRows, consRows){
-  const vmiDtl = {};
-  if (dtlRows && dtlRows.length > 5){
-    const h = dtlRows[4] || [];
-    const cId = col(h, 'ID da Unidade', 2);
-    const cVmi = col(h, 'Valor Mínimo Imóvel %', 94);
-    for (let i = 5; i < dtlRows.length; i++){
-      const r = dtlRows[i]; if (!r) continue;
-      const id = key(r[cId]); if (!id) continue;
-      const p = parsePct(r[cVmi]);
-      if (p !== null) vmiDtl[id] = p;
-    }
-  }
-
-  const cons = {};
-  if (consRows && consRows.length > 1){
-    const h = consRows[0];
-    const c = {
-      id:   col(h,'IdImovel',3),   cpv: col(h,'CPV',17),        cpvE: col(h,'CPV Estimado',34),
-      vmi:  col(h,'%VMI',16),      com: col(h,'% Comissão',21), cor:  col(h,'%Correção',22),
-      pdd:  col(h,'%PDD',23),      pis: col(h,'%PisCofins',24), lote: col(h,'LoteFinanciado',25)
-    };
-    for (let i = 1; i < consRows.length; i++){
-      const r = consRows[i]; if (!r) continue;
-      const id = key(r[c.id]); if (!id) continue;
-      const cpvE = r[c.cpvE];
-      cons[id] = {
-        cpv:  (cpvE === '' || cpvE == null || !isFinite(Number(cpvE))) ? num(r[c.cpv]) : Number(cpvE),
-        vmi:  parsePct(r[c.vmi]),
-        com:  num(r[c.com]), cor: num(r[c.cor]), pdd: num(r[c.pdd]), pis: num(r[c.pis]), lote: num(r[c.lote])
-      };
-    }
-  }
-
+function processData(etqRows){
   const units = [];
-  let livresSemCpv = 0;
   for (let i = 7; i < etqRows.length; i++){
     const r = etqRows[i];
     if (!r || r.length === 0) continue;
@@ -300,7 +243,6 @@ function processData(etqRows, dtlRows, consRows){
     if (!livre) continue;
 
     const modulo   = fmtModulo(r[15]);
-    const idUn     = key(r[6]);
 
     const tipologiaRaw = String(r[12] ?? '').trim();
     const giardinoRaw  = String(r[62] ?? 'NÃO').trim();
@@ -323,36 +265,22 @@ function processData(etqRows, dtlRows, consRows){
     partes.push(qtdGaragem === 0 ? 's/ Vaga' : 'c/ Vaga');
     const tipologia = partes.join('-');
 
-    let mb = null;
-    const k = cons[idUn];
-    if (k && gerencial > 0){
-      const vmi    = vmiDtl[idUn] ?? k.vmi ?? 0;
-      const novoVI = gerencial * (1 - vmi);
-      const rol    = ((novoVI * (1 - k.com - k.pdd + k.cor)) - k.lote) * (1 - k.pis);
-      const lb     = rol - k.cpv;
-      mb = rol ? lb / rol : null;
-    } else {
-      livresSemCpv++;
-    }
-
-    units.push({ emp, modulo, tipologia, avaliacao, gerencial, mb });
+    units.push({ emp, modulo, tipologia, avaliacao, gerencial });
   }
-  return { units, livresSemCpv };
+  return { units };
 }
 
 /* ---------- agregação (Mín / Méd / Máx) ---------- */
 function aggregate(list){
   const prices = list.map(u => u.gerencial).filter(v => v > 0);
   const avs    = list.map(u => u.avaliacao).filter(v => v > 0);
-  const mbs    = list.map(u => u.mb).filter(v => v != null && isFinite(v));
   const mean = a => a.length ? a.reduce((s,v) => s+v, 0) / a.length : null;
   return {
     n: list.length,
     aval: mean(avs),
     min: prices.length ? Math.min(...prices) : null,
     avg: mean(prices),
-    max: prices.length ? Math.max(...prices) : null,
-    mb: mean(mbs)
+    max: prices.length ? Math.max(...prices) : null
   };
 }
 
@@ -377,14 +305,13 @@ function visibleUnits(){
 function rowHTML(cls, label, ind, toggleKey, a){
   const tg = toggleKey ? `<span class="tg">${expanded.has(toggleKey) ? '−' : '+'}</span>` : '';
   const attr = toggleKey ? ` data-k="${esc(toggleKey)}"` : '';
-  const mb = fmtPct(a.mb);
   return `<tr class="${cls}"${attr}>
     <td class="left ${ind}">${tg}${esc(label)}</td>
     <td>${fmtN(a.n)}</td>
     <td>${fmtN(a.aval)}</td>
-    <td>${fmtN(a.min)}</td><td>${mb}</td>
-    <td>${fmtN(a.avg)}</td><td>${mb}</td>
-    <td>${fmtN(a.max)}</td><td>${mb}</td>
+    <td>${fmtN(a.min)}</td>
+    <td>${fmtN(a.avg)}</td>
+    <td>${fmtN(a.max)}</td>
   </tr>`;
 }
 
@@ -392,7 +319,7 @@ function render(){
   const body = document.getElementById('pivotBody');
   const list = visibleUnits();
   if (!list.length){
-    body.innerHTML = `<tr><td colspan="9" class="empty">Nenhum empreendimento selecionado ou sem unidades livres.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="empty">Nenhum empreendimento selecionado ou sem unidades livres.</td></tr>`;
     return;
   }
   let html = '';
@@ -534,28 +461,13 @@ async function load(){
   const meta = document.getElementById('tbMeta');
   const notice = document.getElementById('notice');
   try {
-    const [bEtq, bDtl, bCons] = await Promise.all([
-      fetchBuf(URL_ETQ,  'REL_ETQCMCUNICPE.xlsx', true),
-      fetchBuf(URL_DTL,  'REL_DTLPCOIMV.xlsb', false),
-      fetchBuf(URL_CONS, 'Consulta.xlsx', false)
-    ]);
+    const bEtq = await fetchBuf(URL_ETQ, 'REL_ETQCMCUNICPE.xlsx', true);
 
     meta.textContent = 'Lendo REL_ETQCMCUNICPE...';  await tick();
     const etq = sheetRows(bEtq);
 
-    let dtl = null, cons = null; const avisos = [];
-    if (bDtl.erro) avisos.push(bDtl.erro + ' — a margem usará o %VMI da Consulta.');
-    else { meta.textContent = 'Lendo REL_DTLPCOIMV...'; await tick(); dtl = sheetRows(bDtl); }
-    if (bCons.erro) avisos.push(bCons.erro + ' — sem ela não há CPV e as colunas % Mb ficam vazias.');
-    else { meta.textContent = 'Lendo Consulta...'; await tick(); cons = sheetRows(bCons); }
-
     meta.textContent = 'Calculando...'; await tick();
-    const out = processData(etq, dtl, cons);
-    ALL = out.units;
-
-    if (out.livresSemCpv > 0 && cons)
-      avisos.push(`${out.livresSemCpv} unidade(s) livre(s) sem CPV na Consulta (ou sem preço gerencial) ficaram fora do cálculo de % Mb.`);
-    if (avisos.length){ notice.innerHTML = avisos.map(esc).join('<br>'); notice.classList.add('show'); }
+    ALL = processData(etq).units;
 
     const agora = new Date();
     meta.innerHTML = `Atualizado: <b>${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}</b> · <b>${ALL.length}</b> unidades livres`;
