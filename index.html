@@ -208,7 +208,6 @@ table.pivot{width:100%;border-collapse:collapse;font-size:15px;min-width:980px;}
    ===================================================================== */
 const BASE_URL = './';
 const CB = `?t=${Date.now()}`;
-const URL_ETQ  = `${BASE_URL}REL_ETQCMCUNICPE.xlsx${CB}`;
 
 const BP_PAGADORIA = 500;
 
@@ -445,23 +444,26 @@ function sheetRows(buf){
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-async function fetchBuf(url, nome, obrigatorio){
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${nome} não encontrado (${res.status})`);
-    return await res.arrayBuffer();
-  } catch (e) {
-    if (obrigatorio) throw e;
-    console.warn(e);
-    return { erro: e.message };
+// Tenta cada nome de arquivo em ordem e nunca usa cache do navegador/CDN
+async function fetchBuf(nomes, obrigatorio){
+  const erros = [];
+  for (const nome of nomes){
+    try {
+      const res = await fetch(`${BASE_URL}${nome}?t=${Date.now()}`, {cache:'no-store'});
+      if (!res.ok) throw new Error(`${nome} não encontrado (${res.status})`);
+      return await res.arrayBuffer();
+    } catch (e) { erros.push(e.message); }
   }
+  console.warn(erros);
+  if (obrigatorio) throw new Error(erros.join(' | '));
+  return { erro: erros.join(' | ') };
 }
 
 async function load(){
   const meta = document.getElementById('tbMeta');
   const notice = document.getElementById('notice');
   try {
-    const bEtq = await fetchBuf(URL_ETQ, 'REL_ETQCMCUNICPE.xlsx', true);
+    const bEtq = await fetchBuf(['REL_ETQCMCUNICPE.xlsb'], true);
 
     meta.textContent = 'Lendo REL_ETQCMCUNICPE...';  await tick();
     const etq = sheetRows(bEtq);
