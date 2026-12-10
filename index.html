@@ -25,6 +25,12 @@
   --row-mod:#079D56;    /* linha Módulo */
   --mrv-green:#006B3F;
 
+  /* Tema Sensia */
+  --sn-hdr:#002A23;
+  --sn-hdr-aval:#ECA8A6;
+  --sn-emp:#88A6B9;
+  --sn-mod:#B7CAA6;
+
   --font-body:'Averta Demo','IBM Plex Sans',sans-serif;
   --font-bold:'Averta-Bold','Averta Demo','IBM Plex Sans',sans-serif;
   --font-black:'Averta-Black','Averta Demo','IBM Plex Sans',sans-serif;
@@ -135,6 +141,11 @@ table.pivot{width:100%;border-collapse:collapse;font-size:15px;min-width:980px;}
 .pivot tr.r-tip:hover td{background:#F4F7F5;}
 .pivot tr.r-emp,.pivot tr.r-mod{cursor:pointer;}
 .pivot tr.r-emp:hover td,.pivot tr.r-mod:hover td{filter:brightness(.96);}
+.pivot tr.r-emp.sensia td{background:var(--sn-emp);}
+.pivot tr.r-mod.sensia td{background:var(--sn-mod);}
+.pivot.theme-sensia thead th{background:var(--sn-hdr);}
+.pivot.theme-sensia thead th.aval{background:var(--sn-hdr-aval);}
+.pivot.theme-sensia tr.r-total td{background:var(--sn-emp);}
 .pivot td.ind1{padding-left:10px;}
 .pivot td.ind2{padding-left:28px;}
 .pivot td.ind3{padding-left:44px;}
@@ -301,10 +312,10 @@ function visibleUnits(){
   return ALL.filter(u => selEmps.has(u.emp));
 }
 
-function rowHTML(cls, label, ind, toggleKey, a){
+function rowHTML(cls, label, ind, toggleKey, a, sensia){
   const tg = toggleKey ? `<span class="tg">${expanded.has(toggleKey) ? '−' : '+'}</span>` : '';
   const attr = toggleKey ? ` data-k="${esc(toggleKey)}"` : '';
-  return `<tr class="${cls}"${attr}>
+  return `<tr class="${cls}${sensia ? ' sensia' : ''}"${attr}>
     <td class="left ${ind}">${tg}${esc(label)}</td>
     <td>${fmtN(a.n)}</td>
     <td>${fmtN(a.aval)}</td>
@@ -314,6 +325,8 @@ function rowHTML(cls, label, ind, toggleKey, a){
   </tr>`;
 }
 
+const isSensia = n => /sensia/i.test(n);
+
 function render(){
   const body = document.getElementById('pivotBody');
   const list = visibleUnits();
@@ -321,16 +334,19 @@ function render(){
     body.innerHTML = `<tr><td colspan="6" class="empty">Nenhum empreendimento selecionado ou sem unidades livres.</td></tr>`;
     return;
   }
+  // cabeçalho e Total Geral usam o tema Sensia só quando todos os empreendimentos exibidos são Sensia
+  document.getElementById('pivot').classList.toggle('theme-sensia', list.every(u => isSensia(u.emp)));
   let html = '';
   const emps = [...groupBy(list, u => u.emp).entries()].sort((a,b) => cmp(a[0], b[0]));
   emps.forEach(([emp, eList]) => {
     const kEmp = 'e|' + emp;
-    html += rowHTML('r-emp', emp, 'ind1', kEmp, aggregate(eList));
+    const sn = isSensia(emp);
+    html += rowHTML('r-emp', emp, 'ind1', kEmp, aggregate(eList), sn);
     if (!expanded.has(kEmp)) return;
     const mods = [...groupBy(eList, u => u.modulo).entries()].sort((a,b) => cmp(a[0], b[0]));
     mods.forEach(([mod, mList]) => {
       const kMod = 'm|' + emp + '|' + mod;
-      html += rowHTML('r-mod', mod, 'ind2', kMod, aggregate(mList));
+      html += rowHTML('r-mod', mod, 'ind2', kMod, aggregate(mList), sn);
       if (!expanded.has(kMod)) return;
 
       // Tipologias do mais barato pro mais caro (Quintais/Qui sempre em último)
@@ -463,7 +479,7 @@ async function load(){
   const meta = document.getElementById('tbMeta');
   const notice = document.getElementById('notice');
   try {
-    const bEtq = await fetchBuf(['REL_ETQCMCUNICPE.xlsb'], true);
+    const bEtq = await fetchBuf(['REL_ETQCMCUNICPE.xlsx','REL_ETQCMCUNICPE.xlsb'], true);
 
     meta.textContent = 'Lendo REL_ETQCMCUNICPE...';  await tick();
     const etq = sheetRows(bEtq);
