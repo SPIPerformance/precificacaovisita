@@ -479,7 +479,7 @@ async function load(){
   const meta = document.getElementById('tbMeta');
   const notice = document.getElementById('notice');
   try {
-    const bEtq = await fetchBuf(['REL_ETQCMCUNICPE.xlsx','REL_ETQCMCUNICPE.xlsb'], true);
+    const bEtq = await fetchBuf(['REL_ETQCMCUNICPE.xlsx'], true);
 
     meta.textContent = 'Lendo REL_ETQCMCUNICPE...';  await tick();
     const etq = sheetRows(bEtq);
